@@ -1,0 +1,174 @@
+---
+title: "Documentation: `02_sales_summary.R`"
+subtitle: "Markdown Buddy – BDA400 Assignment 1"
+author: "Yaser Alfarwati"
+date: "December 2026"
+output:
+  html_document:
+    toc: true
+    toc_depth: 2
+    toc_float:
+      collapsed: false
+    df_print: kable
+    highlight: tango
+---
+
+```{r setup, include = FALSE}
+knitr::opts_chunk$set(
+  echo    = TRUE,
+  message = FALSE,
+  warning = FALSE,
+  fig.width  = 7,
+  fig.height = 4
+)
+```
+
+# Purpose
+
+`R/02_sales_summary.R` takes six months of **synthetic** daily cafe sales and
+answers two questions:
+
+1. How much revenue does each store bring in each month?
+2. Which product categories bring in the most revenue?
+
+It checks the data first, so a broken or incomplete file stops the script
+instead of giving wrong totals.
+
+# Inputs and Outputs
+
+## Inputs
+
+| File | Created by | Description |
+| --- | --- | --- |
+| `data/cafe_sales_synthetic.csv` | `R/01_generate_data.R` | 2,172 rows of daily sales by store and category |
+
+The script expects these six columns: `date`, `store`, `product_category`,
+`units_sold`, `unit_price` and `revenue`.
+
+## Outputs
+
+| File | Description |
+| --- | --- |
+| `output/monthly_revenue.csv` | Units and revenue for each month and store |
+| `output/category_summary.csv` | Units, revenue, average price and revenue share by category |
+| `output/revenue_by_category.png` | Horizontal bar chart of revenue by category |
+
+# How to Run
+
+Open the project in RStudio or Posit Cloud, make sure the working directory is
+the project root, then run:
+
+```{r how-to-run, eval = FALSE}
+source("R/01_generate_data.R")   # only needed once
+source("R/02_sales_summary.R")
+```
+
+# Code Walkthrough
+
+The chunks below are the same code as the script, split into its six steps.
+
+## Step 1: Load packages and data
+
+```{r load}
+library(readr)
+library(dplyr)
+library(ggplot2)
+
+sales <- read_csv("data/cafe_sales_synthetic.csv", show_col_types = FALSE)
+head(sales)
+```
+
+## Step 2: Check the data
+
+`stopifnot()` stops the script with an error if any check fails.
+
+```{r check}
+required_cols <- c("date", "store", "product_category",
+                   "units_sold", "unit_price", "revenue")
+stopifnot(all(required_cols %in% names(sales)))
+stopifnot(!anyNA(sales[required_cols]))
+stopifnot(all(sales$units_sold >= 0))
+```
+
+All three checks passed: the `r nrow(sales)` rows have every required column,
+no missing values and no negative unit counts.
+
+## Step 3: Monthly revenue by store
+
+```{r monthly}
+monthly_revenue <- sales %>%
+  mutate(month = format(date, "%Y-%m")) %>%
+  group_by(month, store) %>%
+  summarise(units   = sum(units_sold),
+            revenue = round(sum(revenue), 2),
+            .groups = "drop")
+
+monthly_revenue
+```
+
+## Step 4: Category summary
+
+`avg_price` is revenue divided by units, so it reflects the price customers
+actually paid after small promotions.
+
+```{r category}
+category_summary <- sales %>%
+  group_by(product_category) %>%
+  summarise(units       = sum(units_sold),
+            revenue     = round(sum(revenue), 2),
+            avg_price   = round(revenue / units, 2),
+            .groups     = "drop") %>%
+  mutate(revenue_share = round(revenue / sum(revenue) * 100, 1)) %>%
+  arrange(desc(revenue))
+
+category_summary
+```
+
+## Step 5: Chart
+
+```{r chart, fig.cap = "Total revenue by product category, all stores."}
+revenue_plot <- ggplot(category_summary,
+                       aes(x = reorder(product_category, revenue), y = revenue)) +
+  geom_col(fill = "#2E6F9E") +
+  coord_flip() +
+  scale_y_continuous(labels = scales::dollar) +
+  labs(title = "Total revenue by product category (Jan-Jun 2025)",
+       subtitle = "Synthetic cafe sales data, all three stores",
+       x = NULL, y = "Revenue") +
+  theme_minimal(base_size = 12)
+
+revenue_plot
+```
+
+## Step 6: Save the outputs
+
+This chunk is shown but not run while knitting (`eval = FALSE`), so knitting
+the document never overwrites the files in `output/`.
+
+```{r save, eval = FALSE}
+dir.create("output", showWarnings = FALSE)
+write_csv(monthly_revenue,  "output/monthly_revenue.csv")
+write_csv(category_summary, "output/category_summary.csv")
+ggsave("output/revenue_by_category.png", revenue_plot,
+       width = 7, height = 4, dpi = 150, bg = "white")
+```
+
+# Results
+
+```{r totals, include = FALSE}
+total_rev <- sum(category_summary$revenue)
+top_cat   <- category_summary$product_category[1]
+top_share <- category_summary$revenue_share[1]
+```
+
+- Total revenue for January to June 2025 was
+  **`r scales::dollar(total_rev, accuracy = 0.01)`**.
+- **`r top_cat`** is the top category with `r top_share`% of revenue.
+- Sandwiches sell far fewer units than coffee but come close in revenue
+  because each one costs more.
+
+# Session Information
+
+```{r session-info}
+sessionInfo()
+```
